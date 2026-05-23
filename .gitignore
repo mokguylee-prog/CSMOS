@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# Build outputs
+build/
+isoroot/
+*.iso
+*.img
+ovmf-vars.fd
+
+# Downloaded/generated external bootloader artifacts
+third_party/limine/
+
+# Editor noise
+*.swp
+*.swo
+
