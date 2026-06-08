@@ -1,0 +1,27 @@
+{
+  "": {
+    "dependencies": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/CSMOSUSBWriter.d",
+    "object": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/CSMOSUSBWriter.o",
+    "swift-dependencies": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/master.swiftdeps"
+  },
+  "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/Sources/CSMOSUSBWriter/App.swift": {
+    "object": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/App.swift.o",
+    "swiftmodule": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/App~partial.swiftmodule",
+    "swift-dependencies": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/App.swiftdeps"
+  },
+  "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/Sources/CSMOSUSBWriter/ContentView.swift": {
+    "object": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/ContentView.swift.o",
+    "swiftmodule": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/ContentView~partial.swiftmodule",
+    "swift-dependencies": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/ContentView.swiftdeps"
+  },
+  "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/Sources/CSMOSUSBWriter/DiskWriter.swift": {
+    "object": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/DiskWriter.swift.o",
+    "swiftmodule": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/DiskWriter~partial.swiftmodule",
+    "swift-dependencies": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/DiskWriter.swiftdeps"
+  },
+  "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/Sources/CSMOSUSBWriter/USBDeviceManager.swift": {
+    "object": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/USBDeviceManager.swift.o",
+    "swiftmodule": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/USBDeviceManager~partial.swiftmodule",
+    "swift-dependencies": "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/.build/x86_64-apple-macosx/release/CSMOSUSBWriter.build/USBDeviceManager.swiftdeps"
+  }
+}

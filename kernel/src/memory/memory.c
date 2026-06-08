@@ -14,9 +14,9 @@ void memory_init(const uint8_t *mbi) {
 
     KMutexGuard guard = kmutex_lock(&frame_lock);
     multiboot_feed_mmap(alloc, mbi);
-    paging_map_heap(alloc);
     kmutex_unlock(&guard);
 
+    paging_map_heap();
     heap_init();
     kprint("  heap: 1 MiB @ 0x%llx\n", (unsigned long long)HEAP_START);
 }

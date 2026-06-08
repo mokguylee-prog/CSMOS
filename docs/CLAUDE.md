@@ -1,102 +1,110 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+이 파일은 이 저장소에서 작업하는 Claude Code(claude.ai/code)에게 지침을
+제공한다.
 
-## Rules
+## 규칙
 
-- 코드를 구현하거나 수정할 때마다 반드시 `SPEC.md`의 해당 항목을 업데이트한다 (완료 체크, 미구현 목록 조정, 날짜 갱신).
+- 코드를 구현하거나 수정할 때마다 반드시 `SPEC.md`의 해당 항목을 업데이트한다
+  (완료 체크, 미구현 목록 조정, 날짜 갱신).
+- 부트로더, 이미지, USB 동작을 바꾸기 전에 `docs/PROJECT_MEMORY.md`를
+  검토하고 결정이 바뀌면 갱신한다.
 
-## Project Overview
+## 프로젝트 개요
 
-SMOS is an x86-64 bare-metal RTOS written in Rust + Assembly. It targets `x86_64-unknown-none` (no OS, no std) and is built with nightly Rust. The kernel entry point is `kernel_main` in `kernel/src/main.rs`.
+CSMOS는 C11 freestanding + GAS/AT&T 어셈블리로 작성한 x86-64 베어메탈
+RTOS 커널이며, SMOS(Rust)의 C/ASM 포팅이다. 커널 프로토콜은 Multiboot2이고,
+커널 진입점은 `kernel/src/main.c`의 `kernel_main`이다(부트로더가 호출).
 
-## Commands
+## 명령
 
-All commands require nightly Rust and the `x86_64-unknown-none` target. The explicit flags are necessary because `.cargo/config.toml` uses unstable `-Z` keys that only work via `cargo +nightly`.
+빌드에는 `x86_64-elf-gcc` 또는 `x86_64-linux-gnu-gcc`가 필요하다.
 
 ```sh
-# First-time setup (macOS)
+# 최초 설정 (macOS)
 make install-deps
 
-# Compile check (fast, no linking)
+# 문법 검사 (빠름, 링크 없음)
 make check
-# or directly:
-cargo +nightly check -Z build-std=core,compiler_builtins,alloc --target x86_64-unknown-none -p smos_kernel
 
-# Debug build
+# 디버그 빌드 (커널 ELF)
 make build
 
-# Run in QEMU (requires qemu-system-x86_64)
+# QEMU 직접 실행 (-kernel)
 make run
 
-# Release build + run
-make run-release
+# 커스텀 BIOS 이미지 빌드/실행
+make bios-img
+make run-bios-img
 
-# Clean
+# 정리
 make clean
 ```
 
-There is no test harness yet — the bare-metal target cannot run `cargo test` directly. Tests will require a QEMU-based integration harness.
+아직 테스트 하니스는 없다 — 베어메탈 타깃은 직접 테스트를 실행할 수 없다.
+테스트는 QEMU 기반 통합 하니스가 필요하다.
 
-## Architecture
+## 아키텍처
 
-### Boot sequence
+### 부팅 순서
 
-`kernel_main` is the C ABI entry point called by the bootloader. It initialises subsystems in strict dependency order:
+`kernel_main`은 부트로더(자체 BIOS stage2 또는 `boot.s`의 long mode 전환)가
+호출하는 C ABI 진입점이다. 엄격한 의존성 순서로 서브시스템을 초기화한다.
 
 ```
-UART → GDT/IDT/LAPIC → Memory (heap) → Scheduler → idle loop (hlt)
+출력(VGA/framebuffer/UART) → arch(GDT/IDT/LAPIC/ACPI/PIT) → Memory(heap)
+→ Scheduler → idle loop (hlt)
 ```
 
-No subsystem may call `kprintln!` before `drivers::uart::init()`, and no subsystem may allocate heap before `memory::init()`.
+`uart_init()` 등 출력 초기화 전에는 `kprint`를 호출할 수 없고,
+`memory_init()` 전에는 heap을 할당할 수 없다.
 
-### Interrupt model
+### 인터럽트 모델
 
-- IDT is set up in `arch/x86_64/idt.rs` with a dedicated IST stack for double-faults (stack index 0, allocated in `gdt.rs`).
-- IRQ0 (vector 32) is the LAPIC periodic timer. Its handler calls `scheduler::tick()` then `lapic::end_of_interrupt()`. **EOI must always be the last action in any LAPIC-wired handler.**
-- LAPIC base address is hardcoded to `0xFEE0_0000`. A production implementation must read the MADT from ACPI tables.
+- IDT는 `arch/x86_64/idt.c`에서 설정하며, double fault용 전용 IST 스택을
+  둔다(`gdt.c`에서 할당).
+- IRQ0(vector 32)는 LAPIC 주기 타이머다. 핸들러는 스케줄러 tick 후
+  LAPIC EOI를 호출한다. **EOI는 LAPIC 연결 핸들러에서 항상 마지막 동작이다.**
+- LAPIC base 주소는 ACPI RSDP → MADT 탐색으로 얻는다.
 
-### Scheduler
+### 스케줄러
 
-`scheduler::SCHEDULER` is a `spin::Mutex<Scheduler>` holding a `ReadyQueue` (fixed 64-slot array, no heap) and the current task's `TaskId`. `tick()` is called from the timer ISR — it must not block or allocate.
+스케줄러는 고정 64슬롯 ready queue(heap 미사용)와 현재 task ID를 가진다.
+타이머 ISR에서 tick이 호출되므로 block/alloc 하면 안 된다. context switch는
+`arch/x86_64/context.S`에 구현되어 있어 레지스터 저장/복원으로 실제 CPU
+컨텍스트를 교체한다.
 
-`Task` embeds its own stack (`[u8; 16 KiB]`) inline. The initial RSP is primed with the entry function address so a future context-switch `ret` stub will jump to it. **The actual register save/restore (context switch) is not yet implemented** — `tick()` records the next task ID but does not switch CPU context.
+### 메모리 레이아웃
 
-### Memory layout
-
-| Region | Address | Notes |
+| 영역 | 주소 | 비고 |
 |--------|---------|-------|
-| Kernel load | `0x10_0000` (1 MiB) | Linker script origin (`linker.ld`) |
-| Kernel heap | `0x4444_4444_0000` | 1 MiB, `linked_list_allocator`. Pages at this VA must be mapped before `memory::init()` runs. |
-| LAPIC MMIO | `0xFEE0_0000` | Hardcoded; needs ACPI/MADT validation |
+| 커널 로드 | `0x10_0000` (1 MiB) | 링커 스크립트 origin (`linker.ld`) |
+| 커널 heap | `0x4444_4444_0000` | 1 MiB. `memory_init()` 전에 해당 VA가 매핑되어야 함 |
+| LAPIC MMIO | `0xFEE0_0000` | ACPI/MADT로 검증 |
 
-### Sync primitives
+### 동기화 프리미티브
 
-`sync::KMutex` is a hand-rolled spinlock (not `spin::Mutex`) intended for kernel data paths where interrupt-disabling semantics will be added. `sync::Semaphore` is a counting semaphore backed by `AtomicI32`. Neither is interrupt-safe yet — holding one across an interrupt boundary will deadlock.
+커널 spin mutex와 counting semaphore가 인터럽트 안전하게 구현되어 있다.
 
-## Key constraints
+## 주요 제약
 
-- `#![no_std]` throughout; `alloc` is available after `memory::init()`.
-- `panic = "abort"` in all profiles — there is no unwinding runtime.
-- The linker script (`kernel/src/arch/x86_64/linker.ld`) is referenced via a relative path in `.cargo/config.toml`. Build must be invoked from the workspace root.
-- `bootloader/` crate is a placeholder. The kernel currently has no bootloader integration (Multiboot2 header, Limine protocol, etc.) — `kernel_main` is never actually called yet.
+- 전체가 freestanding이다: libc 없음, 호스트 런타임 없음. heap은
+  `memory_init()` 이후 사용 가능.
+- 링커 스크립트(`kernel/src/arch/x86_64/linker.ld`)는 빌드 시 참조되며
+  워크스페이스 루트에서 빌드해야 한다.
+- 자체 BIOS 부트로더(`bootloader/bios/`, `bootloader/src/main.c`)가 커널
+  ELF를 로드하고 최소 Multiboot2 정보를 만들어 `kernel_main`을 호출한다.
 
-## Current status & next steps
+## 현재 상태 및 다음 단계
 
-구현 완료:
-- GDT/TSS, IDT, LAPIC 초기화
-- UART 드라이버 (`kprint!` / `kprintln!`)
-- 커널 힙 (`linked_list_allocator`, 1 MiB)
-- 물리 프레임 범프 할당기 (골격)
-- 우선순위 기반 스케줄러 큐 (64슬롯 고정 배열)
-- 스핀락 Mutex / 카운팅 세마포어
+자세한 구현/미구현 목록은 `SPEC.md`, 우선순위와 부팅 순서도는 `TODO.md`,
+단계별 계획은 `Plan.md`를 정본으로 본다.
 
-미구현 (우선순위 순):
-1. **부트로더 연결** — `bootloader/` 비어 있음, Limine 프로토콜 권장
-2. **컨텍스트 스위치** — `scheduler::tick()`이 레지스터 저장/복원 없이 TaskId만 교체
-3. **물리 메모리 맵 파싱** — 힙이 고정 VA 사용, 부트로더 메모리맵 연동 필요
-4. **페이지 테이블** — 힙 VA `0x4444_4444_0000` 미매핑
-5. **LAPIC 타이머 캘리브레이션** — PIT로 버스 클럭 측정 후 초기값 설정 필요
+요약하면 GDT/TSS·IDT·LAPIC·ACPI·PIT 타이머, UART/VGA/framebuffer 출력,
+heap·frame 할당기, 우선순위 스케줄러 + context switch, 동기화 프리미티브,
+자체 BIOS 부트로더가 구현되어 있다. 다음 단계는 방법 2(live USB 부팅으로
+`csmos> ` Shell 도달) 우선이며, Shell·키보드 입력·자체 UEFI 부트로더·
+USB 작성 GUI가 남아 있다.
 
 ## 작업 선호도
 

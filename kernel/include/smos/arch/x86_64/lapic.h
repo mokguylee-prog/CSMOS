@@ -5,5 +5,7 @@
 
 void lapic_init(uint64_t lapic_phys);
 void lapic_end_of_interrupt(void);
+uint64_t lapic_tick_count(void);
+void lapic_timer_handler(void *registers);
 
 #endif

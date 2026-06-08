@@ -57,7 +57,7 @@ read_payload:
 .read_loop:
     mov ax, [remaining]
     test ax, ax
-    jz .done
+    jz .read_done
 
     cmp ax, SECTORS_PER_CHUNK
     jbe .use_remaining

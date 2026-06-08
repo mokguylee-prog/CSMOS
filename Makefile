@@ -38,6 +38,8 @@ ifeq ($(origin AS),default)
 endif
 HOST_CC     ?= cc
 BOOT_CC     ?= cc
+PYTHON3     ?= python3
+QEMU        ?= qemu-system-x86_64
 
 CFLAGS      := $(TARGET_CFLAGS) -std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -m64 \
                -mno-red-zone -mcmodel=kernel -Wall -Wextra -Werror \
@@ -50,6 +52,7 @@ BOOT_ASFLAGS := -target i386-unknown-elf -m32 -ffreestanding
 BOOT_LDFLAGS := -target i386-unknown-elf -m32 -nostdlib -Wl,-T,bootloader/bios/stage2.ld
 
 QEMU_FLAGS  := -no-reboot -no-shutdown -serial stdio -display none -m 128M
+QEMU_EXPECT ?= csmos>
 UNAME       := $(shell uname -s)
 
 ifeq ($(UNAME),Darwin)
@@ -58,19 +61,40 @@ ifeq ($(UNAME),Darwin)
   OVMF_VARS_RO := $(BREW_QEMU)/share/qemu/edk2-i386-vars.fd
   OVMF_VARS    := ovmf-vars.fd
   DD_BS        := 4m
+  LLVM_PREFIX  := $(shell brew --prefix llvm 2>/dev/null)
+  ifeq ($(LLVM_PREFIX),)
+    UEFI_CC    ?= clang
+  else
+    UEFI_CC    ?= $(LLVM_PREFIX)/bin/clang
+  endif
 else
   OVMF_CODE    := /usr/share/ovmf/OVMF.fd
   OVMF_VARS    :=
   DD_BS        := 4M
+  UEFI_CC      ?= clang
 endif
+
+MFORMAT     := $(shell command -v mformat 2>/dev/null)
+MCOPY       := $(shell command -v mcopy 2>/dev/null)
+LLVM_READOBJ := $(shell command -v llvm-readobj 2>/dev/null || test -n "$(LLVM_PREFIX)" && test -x "$(LLVM_PREFIX)/bin/llvm-readobj" && echo "$(LLVM_PREFIX)/bin/llvm-readobj")
+XCODEBUILD  := $(shell command -v xcodebuild 2>/dev/null)
+
+UEFI_CFLAGS := -target x86_64-unknown-uefi -ffreestanding \
+               -fno-stack-protector -mno-red-zone -mno-mmx -mno-sse -mno-sse2 \
+               -fshort-wchar -Wall -Wextra -Ibootloader/uefi
+UEFI_LDFLAGS := -target x86_64-unknown-uefi -fuse-ld=lld -nostdlib \
+                -Wl,-entry:efi_main -Wl,-subsystem:efi_application
 
 C_SOURCES   := $(shell find kernel/src -name '*.c' | sort)
 S_SOURCES   := $(shell find kernel/src -name '*.S' -o -name '*.s' | sort)
 OBJECTS     := $(patsubst kernel/src/%,build/kernel/%.o,$(C_SOURCES)) \
                $(patsubst kernel/src/%,build/kernel/%.o,$(S_SOURCES))
 
-.PHONY: all build require-cross require-objcopy require-device run check clean distclean \
-        bootloader bios-img run-bios-img usb-bios limine iso run-iso run-uefi usb install-deps
+.PHONY: all build require-cross require-objcopy require-device require-python require-qemu \
+        require-mtools require-uefi-toolchain require-xcodebuild run check clean distclean \
+        bootloader bios-img run-bios-img usb-bios limine iso run-iso run-uefi usb install-deps \
+        bios-live-img run-bios-live-usb run-bios-live-usb-check plan-verify \
+        uefi-loader uefi-live-img verify-uefi-live-img usb-writer
 
 all: build
 
@@ -88,6 +112,40 @@ require-objcopy:
 	@test -n "$(OBJCOPY)" || { \
 	    echo "objcopy or llvm-objcopy is required for bootloader binary output."; \
 	    echo "Run 'make install-deps' first."; \
+	    exit 1; }
+
+require-python:
+	@command -v "$(PYTHON3)" >/dev/null 2>&1 || { \
+	    echo "python3 is required."; \
+	    echo "Run 'make install-deps' first."; \
+	    exit 1; }
+
+require-qemu:
+	@command -v "$(QEMU)" >/dev/null 2>&1 || { \
+	    echo "qemu-system-x86_64 is required for QEMU verification."; \
+	    echo "Run 'make install-deps' first."; \
+	    exit 1; }
+
+require-mtools:
+	@test -n "$(MFORMAT)" -a -n "$(MCOPY)" || { \
+	    echo "mtools is required for FAT image creation (mformat and mcopy)."; \
+	    echo "Run 'make install-deps' first."; \
+	    exit 1; }
+
+require-uefi-toolchain:
+	@test -x "$(UEFI_CC)" || command -v "$(UEFI_CC)" >/dev/null 2>&1 || { \
+	    echo "clang with x86_64-unknown-uefi support is required."; \
+	    echo "Run 'make install-deps' first."; \
+	    exit 1; }
+	@test -n "$(LLVM_READOBJ)" || { \
+	    echo "llvm-readobj is required to verify PE/COFF EFI output."; \
+	    echo "Run 'make install-deps' first."; \
+	    exit 1; }
+
+require-xcodebuild:
+	@test -n "$(XCODEBUILD)" || { \
+	    echo "xcodebuild is required for the macOS USB writer app."; \
+	    echo "Install Xcode command line tools first."; \
 	    exit 1; }
 
 require-device:
@@ -156,6 +214,38 @@ bios-img: build bootloader
 
 run-bios-img: bios-img
 	qemu-system-x86_64 $(QEMU_FLAGS) -drive format=raw,file=$(BOOT_IMG)
+
+bios-live-img: bios-img
+
+run-bios-live-usb: bios-live-img
+	$(QEMU) $(QEMU_FLAGS) -drive format=raw,file=$(BOOT_IMG)
+
+run-bios-live-usb-check: require-python require-qemu bios-live-img
+	$(PYTHON3) tools/qemu-verify.py --mode bios --image $(BOOT_IMG) --expect "$(QEMU_EXPECT)"
+
+UEFI_SRCS := $(wildcard bootloader/uefi/*.c)
+UEFI_OBJS := $(patsubst bootloader/uefi/%.c,build/boot/uefi/%.o,$(UEFI_SRCS))
+
+build/boot/uefi/%.o: bootloader/uefi/%.c
+	@mkdir -p $(dir $@)
+	$(UEFI_CC) $(UEFI_CFLAGS) -c $< -o $@
+
+build/boot/BOOTX64.EFI: $(UEFI_OBJS)
+	@mkdir -p $(dir $@)
+	$(UEFI_CC) $(UEFI_LDFLAGS) -o $@ $^
+	@echo "[UEFI] $@"
+
+uefi-loader: require-uefi-toolchain build/boot/BOOTX64.EFI
+
+uefi-live-img: require-python uefi-loader build
+	$(PYTHON3) tools/mk_csmos_image.py --mode uefi-live \
+	    --kernel $(KERNEL) \
+	    --efi-loader build/boot/BOOTX64.EFI \
+	    --out build/csmos-live-uefi.img --size 256M
+
+verify-uefi-live-img: require-python uefi-live-img
+	$(PYTHON3) tools/mk_csmos_image.py --verify --mode uefi-live \
+	    --out build/csmos-live-uefi.img --kernel $(KERNEL)
 
 usb-bios: require-device bios-img
 	@bash scripts/check-device.sh "$(DEVICE)" "$(BOOT_IMG)"
@@ -271,10 +361,10 @@ usb: require-device iso
 install-deps:
 	@echo "[DEPS] installing CSMOS build and Limine image tools..."
 	@if [ "$(UNAME)" = "Darwin" ]; then \
-	    brew install qemu xorriso x86_64-elf-gcc x86_64-elf-binutils git make; \
+	    brew install qemu xorriso x86_64-elf-gcc x86_64-elf-binutils llvm mtools git make; \
 	else \
 	    sudo apt-get update; \
-	    sudo apt-get install -y qemu-system-x86 xorriso mtools ovmf gcc-x86-64-linux-gnu binutils git make; \
+	    sudo apt-get install -y qemu-system-x86 xorriso mtools dosfstools ovmf clang lld gcc-x86-64-linux-gnu binutils git make; \
 	fi
 	@echo ""
 	@echo "[DEPS] quick start:"
@@ -284,6 +374,25 @@ install-deps:
 	@echo "  make run-iso"
 	@echo "  make run-uefi"
 	@echo "  make usb DEVICE=/dev/diskX"
+
+SWIFT_BUILD := swift build
+SWIFT_BUILD_DIR := tools/csmos-usb-writer
+
+USB_WRITER_RELEASE := $(shell swift build -c release --package-path $(SWIFT_BUILD_DIR) --show-bin-path 2>/dev/null || echo "$(SWIFT_BUILD_DIR)/.build/release")
+USB_WRITER_APP := $(USB_WRITER_RELEASE)/CSMOSUSBWriter.app
+
+usb-writer: require-xcodebuild
+	$(SWIFT_BUILD) -c release --package-path $(SWIFT_BUILD_DIR)
+	mkdir -p "$(USB_WRITER_APP)/Contents/MacOS" "$(USB_WRITER_APP)/Contents/Resources"
+	cp "$(USB_WRITER_RELEASE)/CSMOSUSBWriter" "$(USB_WRITER_APP)/Contents/MacOS/CSMOSUSBWriter"
+	cp "$(SWIFT_BUILD_DIR)/Info.plist" "$(USB_WRITER_APP)/Contents/Info.plist" 2>/dev/null || true
+	@echo "[USB-WRITER] built: $(USB_WRITER_APP)"
+
+run-usb-writer: usb-writer
+	open "$(USB_WRITER_APP)"
+
+plan-verify:
+	@bash tools/plan-orchestrator/orchestrate.sh
 
 clean:
 	rm -rf build $(ISO_DIR) $(ISO) $(BOOT_IMG) $(OVMF_VARS)

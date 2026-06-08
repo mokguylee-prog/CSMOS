@@ -14,6 +14,10 @@ static bool transmit_empty(void) {
     return (inb(COM1 + 5) & 0x20) != 0;
 }
 
+static bool data_ready(void) {
+    return (inb(COM1 + 5) & 0x01) != 0;
+}
+
 static void uart_write_raw(char ch) {
     while (!transmit_empty()) {
         cpu_relax();
@@ -62,6 +66,22 @@ void uart_write(const char *text) {
         uart_write_raw(*p);
     }
     kmutex_unlock(&guard);
+}
+
+bool uart_try_getc(char *out) {
+    if (!serial_ready || out == NULL) {
+        return false;
+    }
+
+    KMutexGuard guard = kmutex_lock(&serial_lock);
+    if (!data_ready()) {
+        kmutex_unlock(&guard);
+        return false;
+    }
+
+    *out = (char)inb(COM1);
+    kmutex_unlock(&guard);
+    return true;
 }
 
 static void print_unsigned(uint64_t value, unsigned base, unsigned width, char pad) {

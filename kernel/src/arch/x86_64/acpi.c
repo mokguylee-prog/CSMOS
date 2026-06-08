@@ -53,6 +53,9 @@ typedef struct {
     uint32_t size;
 } Mb2Tag;
 
+static const void *madt_ptr;
+static uint32_t madt_len;
+
 static bool validate_rsdp(const Rsdp *rsdp) {
     const uint8_t *bytes = (const uint8_t *)rsdp;
     uint8_t sum = 0;
@@ -143,7 +146,7 @@ static const Madt *find_madt(const Rsdp *rsdp) {
     return find_madt_in_sdt((uintptr_t)rsdp->rsdt_address, 4);
 }
 
-bool acpi_find_lapic_address(const uint8_t *mbi, uint64_t *out_addr) {
+static bool cache_madt(const uint8_t *mbi) {
     const Rsdp *rsdp = find_rsdp(mbi);
     if (rsdp == NULL) {
         return false;
@@ -154,7 +157,68 @@ bool acpi_find_lapic_address(const uint8_t *mbi, uint64_t *out_addr) {
         return false;
     }
 
+    madt_ptr = madt;
+    madt_len = madt->header.length;
+    return true;
+}
+
+bool acpi_find_lapic_address(const uint8_t *mbi, uint64_t *out_addr) {
+    if (!cache_madt(mbi)) {
+        return false;
+    }
+
+    const Madt *madt = (const Madt *)madt_ptr;
     *out_addr = madt->local_apic_address;
     kprint("ACPI: LAPIC @ 0x%08x\n", madt->local_apic_address);
     return true;
+}
+
+bool acpi_find_ioapic(const uint8_t *mbi, uintptr_t *out_addr, uint32_t *out_gsi_base) {
+    if (!cache_madt(mbi)) {
+        return false;
+    }
+
+    uintptr_t entries = (uintptr_t)madt_ptr + sizeof(AcpiHeader) + 8;
+    uintptr_t end = (uintptr_t)madt_ptr + madt_len;
+
+    for (uintptr_t off = entries; off + sizeof(MadtEntryHeader) <= end; ) {
+        const MadtEntryHeader *entry = (const MadtEntryHeader *)off;
+        if (entry->type == MADT_ENTRY_IOAPIC) {
+            const MadtIoapic *ioapic = (const MadtIoapic *)entry;
+            *out_addr = ioapic->ioapic_address;
+            *out_gsi_base = ioapic->gsi_base;
+            kprint("ACPI: IOAPIC ID=%u @ 0x%08x GSI base=%u\n",
+                   ioapic->ioapic_id, ioapic->ioapic_address, ioapic->gsi_base);
+            return true;
+        }
+        off += entry->length;
+    }
+
+    return false;
+}
+
+bool acpi_find_iso(const uint8_t *mbi, uint8_t irq_source, uint32_t *out_gsi, uint16_t *out_flags) {
+    if (!cache_madt(mbi)) {
+        return false;
+    }
+
+    uintptr_t entries = (uintptr_t)madt_ptr + sizeof(AcpiHeader) + 8;
+    uintptr_t end = (uintptr_t)madt_ptr + madt_len;
+
+    for (uintptr_t off = entries; off + sizeof(MadtEntryHeader) <= end; ) {
+        const MadtEntryHeader *entry = (const MadtEntryHeader *)off;
+        if (entry->type == MADT_ENTRY_ISO) {
+            const MadtIso *iso = (const MadtIso *)entry;
+            if (iso->source == irq_source) {
+                *out_gsi = iso->gsi;
+                *out_flags = iso->flags;
+                kprint("ACPI: ISO IRQ%u -> GSI %u flags=0x%04x\n",
+                       irq_source, iso->gsi, iso->flags);
+                return true;
+            }
+        }
+        off += entry->length;
+    }
+
+    return false;
 }

@@ -26,6 +26,31 @@ isr_timer:
     pushq $32
     jmp isr_common
 
+.macro irq_stub vector
+.global isr_\vector
+.type isr_\vector, @function
+isr_\vector:
+    pushq $0
+    pushq $\vector
+    jmp isr_common
+.endm
+
+irq_stub 33
+irq_stub 34
+irq_stub 35
+irq_stub 36
+irq_stub 37
+irq_stub 38
+irq_stub 39
+irq_stub 40
+irq_stub 41
+irq_stub 42
+irq_stub 43
+irq_stub 44
+irq_stub 45
+irq_stub 46
+irq_stub 47
+
 isr_common_error:
 isr_common:
     cld

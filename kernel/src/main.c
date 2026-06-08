@@ -1,10 +1,14 @@
 #include "smos/kernel.h"
 #include "smos/arch/x86_64/arch.h"
+#include "smos/console/console.h"
+#include "smos/drivers/framebuffer.h"
 #include "smos/drivers/uart.h"
 #include "smos/drivers/vga.h"
+#include "smos/drivers/xhci.h"
 #include "smos/io.h"
 #include "smos/memory/memory.h"
 #include "smos/scheduler/scheduler.h"
+#include "smos/shell/shell.h"
 
 void *kmemset(void *dst, int value, size_t len) {
     uint8_t *out = dst;
@@ -35,11 +39,7 @@ int kmemcmp(const void *lhs, const void *rhs, size_t len) {
 }
 
 void kvprint(const char *fmt, va_list args) {
-    va_list copy;
-    va_copy(copy, args);
-    uart_vprintf(fmt, args);
-    vga_vprintf(fmt, copy);
-    va_end(copy);
+    console_vprintf(fmt, args);
 }
 
 void kprint(const char *fmt, ...) {
@@ -64,6 +64,7 @@ void kpanic(const char *fmt, ...) {
 
 void kernel_main(const uint8_t *mbi) {
     vga_init();
+    framebuffer_init_from_multiboot(mbi);
     uart_init();
     kprint("CSMOS kernel booting...\n");
 
@@ -76,8 +77,18 @@ void kernel_main(const uint8_t *mbi) {
     scheduler_init();
     kprint("RTOS scheduler initialized\n");
 
-    kprint("Boot complete. Entering idle loop.\n");
+    kprint("Boot complete.\n");
     sti();
+
+    kprint("xHCI init...\n");
+    if (xhci_init()) {
+        kprint("USB keyboard available\n");
+    } else {
+        kprint("USB keyboard not available\n");
+    }
+
+    shell_run();
+
     for (;;) {
         hlt();
     }

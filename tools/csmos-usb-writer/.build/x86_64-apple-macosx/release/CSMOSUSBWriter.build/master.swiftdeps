@@ -1,0 +1,9 @@
+version: "Apple Swift version 6.0.3 (swiftlang-6.0.3.1.10 clang-1600.0.30.1)"
+options: "152f986b541cb6a6b105e6ddab73be33f4c6d42134ac68297de0a5e7eae7dac1"
+build_start_time: [1780914287, 871089000]
+build_end_time: [1780914322, 265080000]
+inputs:
+  "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/Sources/CSMOSUSBWriter/App.swift": [1780911965, 158721588]
+  "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/Sources/CSMOSUSBWriter/ContentView.swift": [1780912044, 503037855]
+  "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/Sources/CSMOSUSBWriter/DiskWriter.swift": [1780912460, 910159318]
+  "/Volumes/MACD/Work/SMOS/CSMOS/tools/csmos-usb-writer/Sources/CSMOSUSBWriter/USBDeviceManager.swift": [1780912193, 173709654]

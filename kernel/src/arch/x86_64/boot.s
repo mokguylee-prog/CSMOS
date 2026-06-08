@@ -11,6 +11,13 @@ mb2_hdr_start:
     .long   0
     .long   (mb2_hdr_end - mb2_hdr_start)
     .long   -(MB2_MAGIC + (mb2_hdr_end - mb2_hdr_start))
+    .short  5
+    .short  0
+    .long   20
+    .long   1024
+    .long   768
+    .long   32
+    .align  8
     .short  0
     .short  0
     .long   8

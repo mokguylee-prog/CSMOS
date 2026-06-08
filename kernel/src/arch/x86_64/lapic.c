@@ -1,6 +1,7 @@
 #include "smos/arch/x86_64/lapic.h"
 #include "smos/arch/x86_64/pit.h"
 #include "smos/kernel.h"
+#include "smos/scheduler/scheduler.h"
 
 #include <stdint.h>
 
@@ -17,6 +18,7 @@
 #define TARGET_MS       10U
 
 static volatile uint32_t *lapic_base;
+static volatile uint64_t tick_count;
 
 static uint32_t lapic_read(uint32_t offset) {
     return *(volatile uint32_t *)((uintptr_t)lapic_base + offset);
@@ -48,8 +50,19 @@ void lapic_init(uint64_t lapic_phys) {
 
     lapic_write(REG_LVT_TIMER, TIMER_PERIODIC | TIMER_VECTOR);
     lapic_write(REG_TIMER_INITIAL, ticks_per_ms);
+    tick_count = 0;
 }
 
 void lapic_end_of_interrupt(void) {
     lapic_write(REG_EOI, 0);
+}
+
+uint64_t lapic_tick_count(void) {
+    return tick_count;
+}
+
+void lapic_timer_handler(void *registers) {
+    (void)registers;
+    ++tick_count;
+    scheduler_tick();
 }

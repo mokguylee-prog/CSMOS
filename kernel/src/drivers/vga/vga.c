@@ -89,6 +89,40 @@ void vga_write(const char *text) {
     kmutex_unlock(&guard);
 }
 
+void vga_clear(void) {
+    if (!ready) {
+        return;
+    }
+
+    KMutexGuard guard = kmutex_lock(&vga_lock);
+    for (size_t y = 0; y < VGA_HEIGHT; ++y) {
+        clear_row(y);
+    }
+    row = 0;
+    col = 0;
+    kmutex_unlock(&guard);
+}
+
+void vga_backspace(void) {
+    if (!ready) {
+        return;
+    }
+
+    KMutexGuard guard = kmutex_lock(&vga_lock);
+    if (col == 0) {
+        if (row == 0) {
+            kmutex_unlock(&guard);
+            return;
+        }
+        row--;
+        col = VGA_WIDTH - 1U;
+    } else {
+        col--;
+    }
+    VGA_BUFFER[row * VGA_WIDTH + col] = vga_entry(' ');
+    kmutex_unlock(&guard);
+}
+
 static void print_unsigned(uint64_t value, unsigned base, unsigned width, char pad) {
     static const char digits[] = "0123456789abcdef";
     char buf[32];
